@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>pri-miRNA Builder · sORFeomics</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:0 5% 48px;background:radial-gradient(ellipse at 75% 0,#09263a,transparent 50%),#030911;color:#e5f5ff;font:16px/1.55 system-ui}nav,header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}nav,footer{padding:22px 0;border-bottom:1px solid #183448}a,b,summary{color:#62e8da}a{text-decoration:none}a:hover{text-decoration:underline}nav a:first-child{font-size:21px;font-weight:750}header{padding:38px 0}h1{font-size:clamp(34px,5vw,55px);letter-spacing:-.05em;margin:0}h2{font-size:20px;margin:0 0 16px}p,small,footer{color:#a7bfd2}p{margin:6px 0 14px}small{display:block}svg{width:37%;min-width:255px}main{display:grid;grid-template-columns:1fr 1fr;gap:16px}section,details{min-width:0;background:#091624;border:1px solid #20384d;border-radius:18px;padding:22px}section:last-child,details{grid-column:1/-1}label{display:block;margin:13px 0 5px}input,select,button,.download{font:inherit;accent-color:#5ce8d7}input[type=file],select{width:100%;background:#030d18;color:#cee7f9;border:1px solid #305067;border-radius:9px;padding:9px;font-size:14px}button,.download,::file-selector-button{border:1px solid #32748a;border-radius:9px;background:#102e41;color:#9befff;padding:9px 14px;cursor:pointer;font-weight:600}::file-selector-button{margin-right:10px;padding:6px}button:hover,.download:hover{filter:brightness(1.3)}#build{background:#55ead5;color:#04252b;padding:12px 24px}#windows label{display:inline-block;background:#12273a;padding:6px 10px;border-radius:7px;margin:4px}#links,#out{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:14px}summary{cursor:pointer}#status{overflow-wrap:anywhere}button:disabled{opacity:.5}@media(max-width:780px){main{grid-template-columns:100%}svg{width:90%}header{padding:20px 0}}
+</style>
+<nav><a href="https://margisr.github.io/sORFeomics/">← sORFeomics</a><button id="demo">Load example</button></nav>
+<header><div><small>SEQUENCE TOOLS &nbsp; / &nbsp; 06</small><h1><b>pri-miRNA</b> Builder</h1><p>Extract the 5′ region before a microRNA hairpin.</p></div>
+<svg viewBox="0 0 330 126" role="img" aria-label="5 prime region followed by a hairpin"><g fill="none" stroke-linecap="round"><path stroke="#59e8d2" stroke-width="5" d="M22 79Q54 54 88 78T161 76Q180 68 180 56"/><path stroke="#6faaff" stroke-width="5" d="M180 56V33A21 21 0 1 1 211 33V59Q213 88 246 77T312 76"/><path stroke="#6faaff" stroke-width="3" stroke-dasharray="2 7" d="M184 31V64" /><path stroke="#6faaff" stroke-width="24" stroke-dasharray="2 6" d="M196 34V63"/></g><g fill="#a2cde7" font-size="13"><text x="0" y="83">5′</text><text x="316" y="83">3′</text><text x="45" y="113" fill="#59e8d2">Target region</text><text x="232" y="36">Hairpin</text></g></svg></header>
+<main><section><h2><b>01</b> &nbsp; Reference files</h2><label for="species">Organism</label><select id="species"></select><div id="links"></div>
+<label for="genome">Genome FASTA</label><input id="genome" type="file">
+<label for="hair">Hairpin coordinates · GFF3 or BED6</label><input id="hair" type="file"><p>Use uncompressed files from the same assembly with matching chromosome names. Processing stays in your browser.</p></section>
+<section><h2><b>02</b> &nbsp; Region selection</h2><select aria-label="Extraction method" id="mode"><option value="window">Exploratory genomic windows</option><option value="TSS">TSS to hairpin · genomic</option><option value="Annotated">Transcript exons · spliced</option></select>
+<p id="hint"></p><div id="windows"></div><div id="extra" hidden><label id="fileLabel" for="model"></label><input type="file" id="model"></div>
+<label><input type="checkbox" id="include"> Include the hairpin in the sequence</label><small>All sequences follow the transcribed strand, 5′ to 3′.</small></section>
+<details><summary>File formats and interpretation</summary>
+<p>BED6 uses chromosome, start, end, name, score and strand, tab-separated, zero-based with end excluded. GFF3 uses one-based inclusive coordinates. Accepted features are miRNA_primary_transcript, pre_miRNA, hairpin and miRNA_precursor. Use BED6 for other feature names. Supply one unique name per hairpin.</p>
+<p>For TSS mode use single-base BED6 sites with the matching hairpin name, chromosome and strand. Verify experimental support independently. Introns remain in genomic sequences.</p>
+<p>Transcript mode uses GTF transcript_id or GFF3 Parent on exon rows. Only models with the whole hairpin inside one exon qualify. Intronic hairpins are skipped. Overlapping transcripts are candidates, not proof of a shared promoter. Windows are clipped at chromosome boundaries. Output excludes empty intervals.</p>
+<p>Example data are synthetic. Reload the example after changing methods to try the corresponding annotation. The TSV lists the actual genomic blocks in transcription order, using one-based inclusive coordinates.</p></details>
+<section><div class="row"><h2 style="margin:0"><b>03</b> &nbsp; Sequence export</h2><button id="build">Build FASTA →</button></div><p id="status" role="status">Choose reference files or load the example.</p><div id="out"></div></section></main>
+<footer>Continue with your FASTA <a href="https://margisr.github.io/miRPEPfinder/">miRPEPfinder ↗</a><a href="https://orfability-1c5d6e54ad.fly.dev">ORFability ↗</a><a href="https://proteomics-rm.surge.sh">Proteomics MS ↗</a></footer>
+<script>
+const $=id=>document.getElementById(id),species=$('species'),mode=$('mode'),statusEl=$('status'),windows=$('windows')
+const refs=[['hsa','Homo sapiens','www.gencodegenes.org/human/'],['mmu','Mus musculus','www.gencodegenes.org/mouse/'],['dre','Danio rerio','www.ensembl.org/Danio_rerio/Info/Index'],['dme','Drosophila melanogaster','flybase.org/downloads/bulkdata'],['cel','Caenorhabditis elegans','wormbase.org/'],['ath','Arabidopsis thaliana','www.arabidopsis.org/'],['osa','Oryza sativa','rapdb.dna.affrc.go.jp/download/'],['gma','Glycine max','www.soybase.org/']]
+for(let [id,name] of refs)species.add(new Option(name,id))
+for(let n of [100,250,500,1000,2000,5000])windows.innerHTML+='<label><input type="checkbox" value="'+n+'" '+(n===500?'checked':'')+'> '+n+' nt</label>'
+function refresh(){
+let i=species.selectedIndex,m=mode.value
+$('links').innerHTML=[['Reference ↗',refs[i][2]],['miRBase ↗','www.mirbase.org/download/'],...(i<5?[['MirGeneDB ↗','mirgenedb.org/download']]:[]),...(i<2?[['FANTOM5 ↗','fantom.gsc.riken.jp/5/']]:[])].map(([n,u])=>'<a target="_blank" rel="noopener" href="https://'+u+'">'+n+'</a>').join('')
+windows.hidden=m!=='window';$('extra').hidden=!windows.hidden
+$('hint').textContent={window:'Choose one or more upstream lengths. These genomic windows may include untranscribed DNA.',TSS:'Match each site to a hairpin by name. Genomic sequence includes any intervening introns.',Annotated:'Join upstream exons of compatible transcript models. Intronic hairpins are excluded.'}[m]
+$('fileLabel').textContent=m==='TSS'?'Linked TSS sites · BED6':'Transcript exons · GTF or GFF3'
+}
+refresh()
+let urls=[]
+function clearOutput(){urls.forEach(u=>URL.revokeObjectURL(u));urls=[];$('out').replaceChildren();statusEl.textContent='Ready for new analysis.'}
+document.onchange=e=>{clearOutput();if(e.target===mode)$('model').value='';refresh()}
+$('demo').onclick=()=>{
+clearOutput()
+function add(id,name,s){let d=new DataTransfer();d.items.add(new File([s],name));$(id).files=d.files}
+add('genome','example.fa','>demo\n'+'ATGCCCTAGC'.repeat(160))
+add('hair','example.bed','demo\t600\t660\tplus\t0\t+\ndemo\t900\t960\tminus\t0\t-')
+if(mode.value==='TSS')add('model','example.bed','demo\t100\t101\tplus\t0\t+\ndemo\t1459\t1460\tminus\t0\t-')
+else add('model','example.gtf',[[101,300,'+'],[401,660,'+'],[901,1100,'-'],[1201,1460,'-']].map(([a,b,s])=>['demo','.','exon',a,b,'.',s,'.','transcript_id "tx'+s+'";'].join('\t')).join('\n'))
+statusEl.textContent='Synthetic example loaded · two hairpins on opposite strands. Click Build FASTA.'
+}
+async function* lines(id){
+let file=$(id).files[0];if(!file)throw Error('Missing file for '+id+'.')
+let buf=''
+for(let offset=0;offset<file.size;offset+=4194304){
+let chunk=await file.slice(offset,offset+4194304).text()
+if(!offset&&chunk.charCodeAt(0)===31)throw Error('Uncompress the input first.')
+let arr=(buf+chunk).split(/\r?\n/);buf=arr.pop()
+for(let l of arr)if(l.trim()&&!l.startsWith('#'))yield l
+}
+if(buf.trim()&&!buf.startsWith('#'))yield buf.trim()
+}
+const rc=s=>s.split('').reverse().map(x=>'TGCAYRKMVHDBSWN'['ACGTRYMKBDHVSWN'.indexOf(x)]).join('')
+async function build(){
+let m=mode.value,inc=$('include').checked,sp=species.value,hs=[],models=new Map(),jobs=new Map(),names=new Set(),sizes=[...windows.querySelectorAll(':checked')].map(e=>+e.value)
+if(m==='window'&&!sizes.length)throw Error('Choose a window length.')
+for(let id of m==='window'?['hair']:['hair','model']){
+for await(let l of lines(id)){
+if(l.startsWith('>'))break
+let f=l.split('\t'),bed=f.length===6,ex=id==='model'&&m==='Annotated'
+if(!bed&&f.length!==9||ex&&bed||id==='model'&&!ex&&!bed)throw Error('Check columns in '+id+' file.')
+if(!bed&&(ex?f[2]!=='exon':!/^(miRNA_primary_transcript|pre_miRNA|hairpin|miRNA_precursor)$/i.test(f[2])))continue
+let c=f[0],a=+f[bed?1:3]-(bed?0:1),b=+f[bed?2:4],s=f[bed?5:6],n=bed?f[3]:ex?f[8].match(/(?:transcript_id\s+"|Parent=)([^";]+)/)?.[1]:f[8].match(/(?:^|;)Name=([^;]+)/)?.[1]||f[8].match(/(?:^|;)ID=([^;]+)/)?.[1]
+if(!n||n==='.'||!['+','-'].includes(s)||!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<=a)throw Error('Invalid name, strand or coordinates in '+id+'.')
+if(id==='hair'){if(names.has(n))throw Error('Duplicate hairpin name '+n);names.add(n);hs.push({c,a,b,s,n});continue}
+if(!ex&&b-a!==1)throw Error('TSS intervals must be one base.')
+let key=c+'\t'+s;if(!models.has(key))models.set(key,new Map())
+let map=models.get(key)
+for(let t of n.split(',')){if(!map.has(t))map.set(t,[]);map.get(t).push([a,b])}
+}}
+if(!hs.length)throw Error('No hairpin features found. Check the accepted feature names.')
+for(let h of hs){
+let {c,a,b,s,n}=h,p=s==='+',map=models.get(c+'\t'+s)
+function queue(group,tx,blocks){
+if(!jobs.has(c))jobs.set(c,[])
+jobs.get(c).push({h,group,tx,blocks})}
+if(m==='window')for(let k of sizes)queue(k,'.',[p?[a-k,inc?b:a]:[inc?a:b,b+k]])
+if(m==='TSS')for(let [x,y] of map?.get(n)||[])if(p?x<a:y>b)queue(m,'.',[p?[x,inc?b:a]:[inc?a:b,y]])
+if(m==='Annotated'&&map)for(let [t,es] of map)if(es.some(([x,y])=>x<=a&&y>=b)){
+let blocks=es.map(([x,y])=>p?[x,Math.min(y,inc?b:a)]:[Math.max(x,inc?a:b),y]).filter(([x,y])=>x<y).sort((u,v)=>u[0]-v[0])
+if(blocks.some(([x],i)=>i&&x<blocks[i-1][1]))throw Error('Overlapping exons in '+t)
+if(blocks.length)queue(m,t,blocks)
+}}
+let files=new Map(),rows=['id\tspecies\thairpin\tchr\tstart\tend\tstrand\tmethod\ttranscript\tblocks_1based\tinclude_hairpin\tlength\tclipped\n'],used=new Set(),chr='',chunks=[],batch=[],len=0,seen=new Set()
+function finish(){
+if(!jobs.has(chr))return
+chunks.push(batch.join(''));let seq=chunks.join('').toUpperCase().replaceAll('U','T')
+for(let {h,group,tx,blocks} of jobs.get(chr)){
+if(h.b>len||m!=='window'&&blocks.some(([x,y])=>y>len))throw Error('Coordinates exceed '+chr+'. Check assembly.')
+let clipped=blocks.some(([x,y])=>x<0||y>len)
+let spans=blocks.map(([x,y])=>[Math.max(x,0),Math.min(y,len)]).filter(([x,y])=>x<y)
+let dna=spans.map(([x,y])=>seq.slice(x,y)).join('')
+if(!dna)continue
+if(/[^ACGTRYMKBDHVSWN]/.test(dna))throw Error('Invalid FASTA bases on '+chr)
+if(h.s==='-'){dna=rc(dna);spans.reverse()}
+let id=(chr==='demo'?'synthetic':sp)+'_'+rows.length+'_'+h.n.replace(/\s/g,'_')
+if(!files.has(group))files.set(group,[])
+files.get(group).push('>'+id+' '+chr+':'+(h.a+1)+'-'+h.b+' strand='+h.s+' method='+group+' tx='+tx+'\n'+dna+'\n')
+rows.push([id,chr==='demo'?'synthetic':sp,h.n,chr,h.a+1,h.b,h.s,group,tx,spans.map(([x,y])=>(x+1)+'-'+y).join(','),inc,dna.length,clipped].join('\t')+'\n');used.add(h.n)
+}}
+for await(let l of lines('genome')){
+if(l[0]==='>'){finish();chunks=[];batch=[];len=0;chr=l.slice(1).trim().split(/\s/)[0];if(seen.has(chr))throw Error('Duplicate chromosome '+chr);seen.add(chr);statusEl.textContent='Reading '+chr+'…'}
+else if(jobs.has(chr)){let s=l.replace(/\s/g,'');batch.push(s);len+=s.length;if(batch.length===50000){chunks.push(batch.join(''));batch=[]}}
+}
+finish()
+if(!files.size)throw Error('No matching regions. Check chromosome names, strand, linked names and exon coverage.')
+function save(name,data){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(data,{type:'text/plain'}));urls.push(a.href);a.download=name;a.className='download';a.textContent='↓ '+name;$('out').append(a)}
+for(let [group,data] of files)save('priMiRNA_'+group+'.fasta',data)
+save('priMiRNA_regions.tsv',rows)
+statusEl.textContent=(rows.length-1)+' sequences · '+used.size+' of '+hs.length+' hairpins represented · '+(hs.length-used.size)+' skipped. Download FASTA for miRPEPfinder.'
+}
+$('build').onclick=async()=>{clearOutput();let controls=document.querySelectorAll('button,input,select');controls.forEach(e=>e.disabled=true);statusEl.textContent='Reading annotations…';try{await build()}catch(e){statusEl.textContent=e.message}finally{controls.forEach(e=>e.disabled=false)}}
+</script></html>
